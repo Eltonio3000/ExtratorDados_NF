@@ -1132,7 +1132,7 @@ router.post('/api/rag/indexar', async (req, res) => {
             textosParaIndexar.push({
                 entidade: 'fornecedor',
                 registro_id: f.id,
-                conteudo: `Fornecedor: ${f.razao_social}, CNPJ: ${f.cnpj}, Status: ativo.`
+                conteudo: `Id : ${f.id}, Fornecedor: ${f.razao_social}, CNPJ: ${f.cnpj}, Status: ativo.`
             });
         });
 
@@ -1140,7 +1140,7 @@ router.post('/api/rag/indexar', async (req, res) => {
             textosParaIndexar.push({
                 entidade: 'faturado',
                 registro_id: fat.id,
-                conteudo: `Faturado: ${fat.nome_completo}, CPF/CNPJ: ${fat.cpf}, Status: Ativo.`
+                conteudo: `Id : ${f.id}, Faturado: ${fat.nome_completo}, CPF/CNPJ: ${fat.cpf}, Status: Ativo.`
             });
         });
 
@@ -1148,7 +1148,7 @@ router.post('/api/rag/indexar', async (req, res) => {
             textosParaIndexar.push({
                 entidade: 'nota_fiscal',
                 registro_id: nf.id,
-                conteudo: `Nota Fiscal / Conta a Receber ID ${nf.id}: Número ${nf.numero_documento || 'N/A'} - Descrição / Itens / Serviços: ${nf.descricao} - Valor R$ ${nf.valor_total || 0}.`
+                conteudo: `Nota Fiscal / Conta a Receber ID ${nf.id}: id fornecedor: ${nf.id_fornecedor}, Número ${nf.numero_documento || 'N/A'} - Descrição / Itens / Serviços: ${nf.descricao} - Valor R$ ${nf.valor_total || 0}.`
             });
         });
 
@@ -1156,7 +1156,7 @@ router.post('/api/rag/indexar', async (req, res) => {
             textosParaIndexar.push({
                 entidade: 'nota_pagar',
                 registro_id: np.id,
-                conteudo: `Despesa ID ${np.id}: Número ${np.numero_nota_fiscal || 'N/A'} - Descrição / Itens / Serviços: ${np.descricao_produtos} - Valor R$ ${np.valor_total || 0}.`
+                conteudo: `Despesa ID ${np.id}: id fornecedor: ${nf.id_fornecedor}, Número ${np.numero_nota_fiscal || 'N/A'} - Descrição / Itens / Serviços: ${np.descricao_produtos} - Valor R$ ${np.valor_total || 0}.`
             });
         });
 
@@ -1197,7 +1197,7 @@ router.post('/api/rag/simples', async (req, res) => {
         const userId = Number(idUser);
 
         // Busca direta nos dados do banco sem vetorização
-        const { data: fornecedores } = await supabase.from('fornecedor').select('razao_social, cnpj, ativo').eq('criador', userId);
+        const { data: fornecedores } = await supabase.from('fornecedor').select('*').eq('criador', userId);
         const { data: faturados } = await supabase.from('faturado').select('nome, doc, ativo').eq('criador', userId);
         const { data: notasReceber } = await supabase.from('conta_receber').select('*').eq('criador', userId);
         const { data: despesas } = await supabase.from('conta_pagar').select('*').eq('criador', userId);
