@@ -4,9 +4,12 @@ import { fileURLToPath } from 'url';
 import { authController } from '../controller/Controller.js';
 import { extrairDadosPDF } from '../controller/danfeController.js';
 import { upload } from '../config/upload.js';
-import { supabase } from '../config/Supabase.js'; // Confirme se seu arquivo de conexão está em src/config
+import { supabase } from '../config/Supabase.js';
 import bcrypt from 'bcryptjs';
+import 'dotenv/config';
+import { GoogleGenAI } from '@google/genai';
 
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const router = Router();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +34,9 @@ router.get('/gerencia', (req, res) => {
 router.get('/configuracao', (req, res) => {
     res.sendFile(path.join(viewPath, 'Configuracao.html'));
 });
+router.get('/search', (req, res) => {
+    res.sendFile(path.join(viewPath, 'ConsultaRAG.html'));
+})
 
 router.post('/api/auth/registro', authController.registrar);
 router.post('/api/auth/login', authController.login);
@@ -1104,6 +1110,180 @@ router.put('/api/gerencia/restaurar', async (req, res) => {
     } catch (err) {
         console.error('Erro ao restaurar registro:', err);
         return res.status(500).json({ error: 'Erro interno ao restaurar o registro.' });
+    }
+});
+
+// ROTA INDEXAR DADOS PARA EMBEDDINGS (Rodar ao clicar em "Sincronizar Base")
+router.post('/api/rag/indexar', async (req, res) => {
+    try {
+        const { idUser } = req.body;
+        if (!idUser) return res.status(400).json({ error: 'ID do usuário é obrigatório.' });
+        const userId = Number(idUser);
+
+        // Exemplo indexando Fornecedores e Faturados ativos
+        const { data: fornecedores } = await supabase.from('fornecedor').select('*').eq('criador', userId).eq('ativo', true);
+        const { data: faturados } = await supabase.from('faturado').select('*').eq('criador', userId).eq('ativo', true);
+        const { data: notasReceber } = await supabase.from('conta_receber').select('*').eq('criador', userId);
+        const { data: despesas } = await supabase.from('conta_pagar').select('*').eq('criador', userId);
+
+        const textosParaIndexar = [];
+
+        (fornecedores || []).forEach(f => {
+            textosParaIndexar.push({
+                entidade: 'fornecedor',
+                registro_id: f.id,
+                conteudo: `Fornecedor: ${f.razao_social}, CNPJ: ${f.cnpj}, Status: ativo.`
+            });
+        });
+
+        (faturados || []).forEach(fat => {
+            textosParaIndexar.push({
+                entidade: 'faturado',
+                registro_id: fat.id,
+                conteudo: `Faturado: ${fat.nome_completo}, CPF/CNPJ: ${fat.cpf}, Status: Ativo.`
+            });
+        });
+
+        (notasReceber || []).forEach(nf => {
+            textosParaIndexar.push({
+                entidade: 'nota_fiscal',
+                registro_id: nf.id,
+                conteudo: `Nota Fiscal / Conta a Receber ID ${nf.id}: Número ${nf.numero_documento || 'N/A'} - Descrição / Itens / Serviços: ${nf.descricao} - Valor R$ ${nf.valor_total || 0}.`
+            });
+        });
+
+        (despesas || []).forEach(np => {
+            textosParaIndexar.push({
+                entidade: 'nota_pagar',
+                registro_id: np.id,
+                conteudo: `Despesa ID ${np.id}: Número ${np.numero_nota_fiscal || 'N/A'} - Descrição / Itens / Serviços: ${np.descricao_produtos} - Valor R$ ${np.valor_total || 0}.`
+            });
+        });
+
+        // Limpa índices antigos para evitar duplicidade
+        await supabase.from('documentos_rag').delete().eq('criador', userId);
+
+        // Gera o embedding de cada texto e salva no Supabase
+        for (const item of textosParaIndexar) {
+            const embedResp = await ai.models.embedContent({
+                model: 'gemini-embedding-001',
+                contents: item.conteudo,
+                config: {
+                    outputDimensionality: 768
+                }
+            });
+
+            await supabase.from('documentos_rag').insert({
+                criador: userId,
+                entidade: item.entidade,
+                registro_id: item.registro_id,
+                conteudo: item.conteudo,
+                embedding: embedResp.embeddings[0].values
+            });
+        }
+
+        return res.json({ success: true, total: textosParaIndexar.length });
+    } catch (err) {
+        console.error('Erro ao indexar embeddings:', err);
+        return res.status(500).json({ error: 'Falha ao gerar embeddings.' });
+    }
+});
+
+// ROTA RAG SIMPLES (Busca direta SQL + LLM)
+router.post('/api/rag/simples', async (req, res) => {
+    try {
+        const { pergunta, idUser } = req.body;
+        if (!idUser) return res.status(400).json({ error: 'Usuário não identificado.' });
+        const userId = Number(idUser);
+
+        // Busca direta nos dados do banco sem vetorização
+        const { data: fornecedores } = await supabase.from('fornecedor').select('razao_social, cnpj, ativo').eq('criador', userId);
+        const { data: faturados } = await supabase.from('faturado').select('nome, doc, ativo').eq('criador', userId);
+        const { data: notasReceber } = await supabase.from('conta_receber').select('*').eq('criador', userId);
+        const { data: despesas } = await supabase.from('conta_pagar').select('*').eq('criador', userId);
+
+        const contexto = JSON.stringify({ fornecedores, faturados, notasReceber, despesas });
+
+        const prompt = `
+Você é um assistente financeiro inteligente. Responda à pergunta do usuário baseando-se EXCLUSIVAMENTE nos dados fornecidos abaixo do banco de dados. Se não encontrar a informação, diga que não consta nos registros.
+
+DADOS DO BANCO:
+${contexto}
+
+PERGUNTA DO USUÁRIO:
+${pergunta}
+        `;
+
+        const response = await ai.models.generateContent({
+            model: 'gemini-3.5-flash-lite',
+            contents: prompt
+        });
+
+        const totalRegistros = (fornecedores?.length || 0) + (faturados?.length || 0) + (notasReceber?.length || 0);
+
+        return res.json({
+            resposta: response.text,
+            fontes: `${(fornecedores?.length || 0) + (faturados?.length || 0)} registros lidos diretamente via SQL.`
+        });
+    } catch (err) {
+        console.error('Erro no RAG Simples:', err);
+        return res.status(500).json({ error: 'Erro ao processar RAG Simples.' });
+    }
+});
+
+// ROTA RAG EMBEDDINGS (Busca Semântica Vetorial + LLM)
+router.post('/api/rag/embeddings', async (req, res) => {
+    try {
+        const { pergunta, idUser } = req.body;
+        if (!idUser) return res.status(400).json({ error: 'Usuário não identificado.' });
+        const userId = Number(idUser);
+
+        // 1. Converte a pergunta em vetor
+        const embedResp = await ai.models.embedContent({
+            model: 'gemini-embedding-001',
+            contents: pergunta,
+            config: {
+                outputDimensionality: 768
+            }
+        });
+        const vetorPergunta = embedResp.embeddings[0].values;
+
+        // 2. Busca por similaridade no Supabase
+        const { data: docsSimilares, error } = await supabase.rpc('buscar_documentos_rag', {
+            query_embedding: vetorPergunta,
+            match_threshold: 0.45, // Grau mínimo de similaridade
+            match_count: 5,         // Top 5 registros mais relevantes
+            p_criador: userId
+        });
+
+        if (error) throw error;
+
+        const contextoSemantico = (docsSimilares || [])
+            .map(d => `- [${d.entidade.toUpperCase()}] (Similaridade: ${(d.similarity * 100).toFixed(1)}%): ${d.conteudo}`)
+            .join('\n');
+
+        const prompt = `
+Você é um assistente inteligente. Responda à pergunta abaixo utilizando apenas os trechos recuperados por busca semântica.
+
+TRECHOS RECUPERADOS:
+${contextoSemantico || 'Nenhum registro relevante encontrado.'}
+
+PERGUNTA DO USUÁRIO:
+${pergunta}
+        `;
+
+        const response = await ai.models.generateContent({
+            model: 'gemini-3.5-flash-lite',
+            contents: prompt
+        });
+
+        return res.json({
+            resposta: response.text,
+            fontes: docsSimilares || []
+        });
+    } catch (err) {
+        console.error('Erro no RAG Embeddings:', err);
+        return res.status(500).json({ error: 'Erro ao processar RAG com Embeddings.' });
     }
 });
 

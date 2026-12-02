@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agente Inteligente (RAG) - Sistema Financeiro</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: #f8fafc;
+        }
+        .sidebar {
+            width: 250px;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #0a192f, #1e3a8a);
+            color: #ffffff;
+            position: fixed;
+            top: 0;
+            left: 0;
+            padding-top: 20px;
+        }
+
+        .sidebar .brand {
+            font-size: 1.25rem;
+            font-weight: bold;
+            padding: 0 20px 20px;
+            border-bottom: 1px solid #3d4452;
+            text-align: center;
+        }
+
+        .sidebar .user-info {
+            padding: 15px 20px;
+            text-align: center;
+            border-bottom: 1px solid #3d4452;
+        }
+
+        .sidebar .nav-link {
+            color: #b8c1ec;
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+            transition: all 0.2s;
+        }
+
+        .sidebar .nav-link:hover, .sidebar .nav-link.active {
+            background-color: #3d4452;
+            color: #ffffff;
+            border-left: 4px solid #0d6efd;
+        }
+
+        /* Conteúdo Principal */
+        .main-content {
+            margin-left: 250px;
+            padding: 30px;
+        }
+
+        .card-custom {
+            background: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            border: 1px solid #e9ecef;
+            margin-bottom: 25px;
+            padding: 20px;
+        }
+
+        .card-title-custom {
+            font-size: 1rem;
+            font-weight: 600;
+            color: #0d6efd;
+            margin-bottom: 15px;
+        }
+
+        .table-custom thead {
+            background-color: #f8f9fa;
+            color: #0d6efd;
+        }
+
+        .table-custom th {
+            font-weight: 600;
+            border-bottom: 2px solid #dee2e6;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Sidebar Lateral -->
+<div class="sidebar">
+    <div class="brand">Projeto Financeiro</div>
+
+    <div class="user-info">
+        <i class="fa-solid fa-circle-user fa-2x mb-2"></i>
+        <div class="fw-bold" id="sidebar-username">USUÁRIO LOGADO</div>
+        <span id="badgeUsuario" class="badge bg-primary mt-1">Financeiro</span>
+        <button class="btn btn-sm btn-outline-light w-100 mt-3" onclick="fazerLogout()">
+            <i class="fa-solid fa-right-from-bracket me-1"></i> Sair
+        </button>
+    </div>
+
+    <div class="mt-3">
+        <a href="/extrairdados" class="nav-link">
+            <i class="fa-solid fa-file-invoice"></i> Extrair Nota
+        </a>
+        <a href="/historico" class="nav-link">
+            <i class="fa-solid fa-clock-rotate-left"></i> Histórico de NFs
+        </a>
+        <a href="/gerencia" class="nav-link">
+            <i class="fa-solid fa-briefcase"></i> Gerência
+        </a>
+        <a href="/search" class="nav-link active">
+            <i class="fa-solid fa-robot"></i> Consulta IA
+        </a>
+        <a href="/configuracao" class="nav-link">
+            <i class="fa-solid fa-sliders"></i> Configuração
+        </a>
+    </div>
+</div>
+
+<!-- Conteúdo Principal -->
+<div class="main-content">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h3 class="fw-bold mb-0">
+            <i class="fa-solid fa-robot text-primary me-2"></i>Agente Inteligente (RAG)
+        </h3>
+        <button class="btn btn-outline-primary btn-sm fw-semibold" id="btnSincronizar" onclick="sincronizarEmbeddings()">
+            <i class="fa-solid fa-rotate me-1"></i> Indexar Dados
+        </button>
+    </div>
+
+    <!-- Card de Consulta -->
+    <div class="card-custom">
+        <div class="card-title-custom">
+            <i class="fa-solid fa-magnifying-glass me-1"></i> Consultar Base de Dados com IA
+        </div>
+
+        <div class="row g-3 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">Método de Busca</label>
+                <select id="tipoRag" class="form-select">
+                    <option value="simples">RAG Simples (Busca Direta)</option>
+                    <option value="embeddings">RAG Embeddings (Busca Vetorial)</option>
+                </select>
+            </div>
+            <div class="col-md-7">
+                <label class="form-label fw-semibold">Pergunta sobre o Banco de Dados</label>
+                <input type="text" id="inputPerguntaRag" class="form-control"
+                       placeholder="Ex: Quais fornecedores estão cadastrados? Qual o CNPJ da empresa X?"
+                       onkeydown="if(event.key === 'Enter') consultarRag()">
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary w-100 fw-semibold" id="btnPerguntar" onclick="consultarRag()">
+                    <i class="fa-solid fa-paper-plane me-1"></i> Perguntar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Área de Resposta -->
+    <div id="resultadoRagContainer" class="card-custom d-none">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="card-title-custom mb-0">
+                <i class="fa-solid fa-sparkles text-warning me-1"></i> Resposta do LLM
+            </div>
+            <span id="badgeMetodo" class="badge bg-primary"></span>
+        </div>
+
+        <p id="textoRespostaRag" class="mb-3" style="white-space: pre-line;"></p>
+        <hr>
+        <small class="text-muted fw-semibold">Contexto / Fontes Recuperadas:</small>
+        <div id="fontesRag" class="small text-muted mt-1"></div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/js/Main.js"></script>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const usuarioStorage = localStorage.getItem('usuarioLogado');
+        if (!usuarioStorage) {
+            alert('Usuário não autenticado!');
+            window.location.href = '/login';
+            return;
+        }
+
+        const usuarioLogado = JSON.parse(usuarioStorage);
+        const badgeElement = document.getElementById('badgeUsuario');
+        if (badgeElement && usuarioLogado.nome_completo) {
+            badgeElement.textContent = usuarioLogado.nome_completo.trim() || 'user';
+        }
+        if (usuarioLogado && (usuarioLogado.nome || usuarioLogado.nome_completo)) {
+            const nomeExibicao = usuarioLogado.nome || usuarioLogado.nome_completo;
+            document.getElementById('sidebar-username').innerText = nomeExibicao.toUpperCase();
+        }
+    });
+
+    function obterIdUsuarioLogado() {
+        const userStorage = localStorage.getItem('usuarioLogado');
+        const userObj = userStorage ? JSON.parse(userStorage) : null;
+        return userObj ? (userObj.id || userObj.id_usuario) : null;
+    }
+
+    async function sincronizarEmbeddings() {
+        const idUser = obterIdUsuarioLogado();
+        if (!idUser) return alert('Usuário não autenticado.');
+
+        const btn = document.getElementById('btnSincronizar');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Indexando...';
+
+        try {
+            const res = await fetch('/api/rag/indexar', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idUser })
+            });
+            const data = await res.json();
+            if (data.success) {
+                alert(`${data.total} registros indexados com sucesso no pgvector!`);
+            } else {
+                alert(data.error || 'Erro ao indexar.');
+            }
+        } catch (err) {
+            console.error('Erro ao indexar:', err);
+            alert('Falha de comunicação com o servidor.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-rotate me-1"></i> Indexar Dados';
+        }
+    }
+
+    async function consultarRag() {
+        const idUser = obterIdUsuarioLogado();
+        if (!idUser) return alert('Usuário não autenticado.');
+
+        const pergunta = document.getElementById('inputPerguntaRag').value.trim();
+        const tipo = document.getElementById('tipoRag').value;
+        if (!pergunta) return alert('Digite uma pergunta.');
+
+        const btn = document.getElementById('btnPerguntar');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+
+        const endpoint = tipo === 'embeddings' ? '/api/rag/embeddings' : '/api/rag/simples';
+
+        try {
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pergunta, idUser })
+            });
+            const data = await res.json();
+
+            if (!res.ok) {
+                throw new Error(data.error || 'Erro ao consultar o agente.');
+            }
+
+            document.getElementById('resultadoRagContainer').classList.remove('d-none');
+            document.getElementById('badgeMetodo').textContent = tipo === 'embeddings' ? 'RAG Embeddings' : 'RAG Simples';
+            document.getElementById('textoRespostaRag').textContent = data.resposta || data.error;
+
+            const fontesDiv = document.getElementById('fontesRag');
+            if (Array.isArray(data.fontes)) {
+                fontesDiv.innerHTML = data.fontes.length
+                    ? data.fontes.map(f => `<div>• ${f.conteudo} <strong>(${(f.similarity * 100).toFixed(1)}%)</strong></div>`).join('')
+                    : 'Nenhum vetor atingiu a similaridade mínima.';
+            } else {
+                fontesDiv.textContent = data.fontes || '';
+            }
+        } catch (err) {
+            console.error('Erro na consulta RAG:', err);
+            alert('Falha na consulta: ' + err.message);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-paper-plane me-1"></i> Perguntar';
+        }
+    }
+
+    function fazerLogout() {
+        localStorage.removeItem('usuarioLogado');
+        window.location.href = '/login';
+    }
+</script>
+
+</body>
+</html>
